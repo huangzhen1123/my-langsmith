@@ -1,0 +1,69 @@
+version: '3.8'
+
+volumes:
+  langsmith-db-data:
+  langsmith-redis-data:
+  langsmith-clickhouse-data:
+
+services:
+  langchain-frontend:
+    image: docker.io/langchain/langsmith-frontend:0.11.4
+    ports:
+      - "1980:1980"
+    environment:
+      - VITE_BACKEND_AUTH_TYPE=none
+      - VITE_BASIC_AUTH_ENABLED=false
+    depends_on:
+      - langchain-backend
+  
+  langchain-backend:
+    image: docker.io/langchain/langsmith-backend:0.11.4
+    environment:
+      - PORT=1984
+      - LANGCHAIN_ENV=local_docker
+      - API_KEY_SALT=Q15YVPwk/JkiiA41RcvSFgmx+MC9Nl3iyhJrqULnFnk=
+      - POSTGRES_DATABASE_URI=postgres:postgres@langchain-db:5432/postgres
+      - REDIS_DATABASE_URI=redis://langchain-redis:6379
+      - CLICKHOUSE_HOST=langchain-clickhouse
+      - CLICKHOUSE_PASSWORD=password
+    ports:
+      - "1984:1984"
+    depends_on:
+      langchain-db:
+        condition: service_healthy
+      langchain-redis:
+        condition: service_healthy
+
+  langchain-db:
+    image: postgres:14.7
+    environment:
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_USER=postgres
+      - POSTGRES_DB=postgres
+    volumes:
+      - langsmith-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  langchain-redis:
+    image: redis:7
+    volumes:
+      - langsmith-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  langchain-clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    environment:
+      - CLICKHOUSE_PASSWORD=password
+    volumes:
+      - langsmith-clickhouse-data:/var/lib/clickhouse
+      - ./users.xml:/etc/clickhouse-server/users.d/users.xml
+    ports:
+      - "8123:8123"
